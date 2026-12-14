@@ -1,0 +1,46 @@
+name: Package validation
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [devel]
+  push:
+    branches: [devel, fixture/recognized-push]
+permissions:
+  contents: read
+jobs:
+  identity:
+    name: Package validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Record synthetic event and object identity
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          e = os.environ
+          head = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          assert head == e["GITHUB_SHA"]
+          tree = subprocess.check_output(["git","rev-parse","HEAD^{tree}"],text=True).strip()
+          passed = not pathlib.Path("deny-check").exists()
+          github = dict(event=e["GITHUB_EVENT_NAME"],ref=e["GITHUB_REF"],sha=head,pr_head_sha=e["PR_HEAD"],
+                        run_id=e["GITHUB_RUN_ID"],run_attempt=e["GITHUB_RUN_ATTEMPT"])
+          checksum = hashlib.sha256(pathlib.Path(".github/ci/lanes.json").read_bytes()).hexdigest()
+          report = dict(synthetic=True, completed=True, problems=[] if passed else ["negative test"],
+                        git_head=head, git_tree=tree, github=github, lane=dict(id="r-devel-bioc-3.25",lanes_sha256=checksum))
+          dest = pathlib.Path("evidence/environment")
+          dest.mkdir(parents=True)
+          (dest/"environment.json").write_text(json.dumps(report),encoding="utf-8")
+          if not passed: raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: synthetic-validation-attempt-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
