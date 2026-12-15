@@ -1,0 +1,2 @@
+Synthetic maintainer direct-update enforcement test.
+Stage E - validated commit.
